@@ -3,7 +3,7 @@
 include mk/Variables.mk
 
 TARGET	:= webfsd
-OBJS	:= webfsd.o request.o response.o ls.o mime.o cgi.o
+OBJS	:= webfsd.o request.o response.o ls.o mime.o cgi.o webdav.o
 
 # Set mime.types path based on OS
 ifeq ($(SYSTEM),darwin)

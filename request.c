@@ -23,6 +23,37 @@ read_request(struct REQUEST *req, int pipelined)
     int             rc;
     char            *h;
 
+    if (req->state == STATE_READ_BODY) {
+	/* reading request body after headers (for WebDAV PROPFIND etc.) */
+	if (req->hdata >= MAX_HEADER) {
+	    /* buffer full; body is ignored anyway, proceed */
+	    webdav_request(req);
+	    return;
+	}
+ restart_body:
+#ifdef USE_SSL
+	if (with_ssl)
+	    rc = ssl_read(req, req->hreq + req->hdata, MAX_HEADER - req->hdata);
+	else
+#endif
+	    rc = read(req->fd, req->hreq + req->hdata, MAX_HEADER - req->hdata);
+	switch (rc) {
+	case -1:
+	    if (errno == EAGAIN) return;
+	    if (errno == EINTR)  goto restart_body;
+	    req->state = STATE_CLOSE;
+	    return;
+	case 0:
+	    req->state = STATE_CLOSE;
+	    return;
+	default:
+	    req->hdata += rc;
+	}
+	if (req->hdata >= req->lreq)
+	    webdav_request(req);
+	return;
+    }
+
  restart:
 #ifdef USE_SSL
     if (with_ssl)
@@ -54,10 +85,12 @@ read_request(struct REQUEST *req, int pipelined)
        the first few bytes... */
     if (req->hdata < 5)
 	return;
-    if (strncmp(req->hreq,"GET ",4)  != 0  &&
-	strncmp(req->hreq,"PUT ",4)  != 0  &&
-	strncmp(req->hreq,"HEAD ",5) != 0  &&
-	strncmp(req->hreq,"POST ",5) != 0) {
+    if (strncmp(req->hreq,"GET ",4)       != 0  &&
+	strncmp(req->hreq,"PUT ",4)       != 0  &&
+	strncmp(req->hreq,"HEAD ",5)      != 0  &&
+	strncmp(req->hreq,"POST ",5)      != 0  &&
+	strncmp(req->hreq,"OPTIONS ",8)   != 0  &&
+	strncmp(req->hreq,"PROPFIND ",9)  != 0) {
 	mkerror(req,400,0);
 	return;
     }
@@ -395,8 +428,10 @@ parse_request(struct REQUEST *req)
 	fprintf(stderr,"%03d: %s \"%s\" HTTP/%d.%d\n",
 		req->fd, req->type, req->path, req->major, req->minor);
 
-    if (0 != strcmp(req->type,"GET") &&
-	0 != strcmp(req->type,"HEAD")) {
+    if (0 != strcmp(req->type,"GET")      &&
+	0 != strcmp(req->type,"HEAD")     &&
+	0 != strcmp(req->type,"OPTIONS")  &&
+	0 != strcmp(req->type,"PROPFIND")) {
 	mkerror(req,501,0);
 	return;
     }
@@ -404,6 +439,9 @@ parse_request(struct REQUEST *req)
     if (0 == strcmp(req->type,"HEAD")) {
 	req->head_only = 1;
     }
+
+    /* default Depth: infinity for WebDAV */
+    req->depth = -1;
 
     /* parse header lines */
     req->keep_alive = req->minor;
@@ -439,11 +477,20 @@ parse_request(struct REQUEST *req)
 	    decode_base64((unsigned char *)req->auth,(unsigned char *)(h+21),sizeof(req->auth)-1);
 	    if (debug)
 		fprintf(stderr,"%03d: auth: %s\n",req->fd,req->auth);
-	    
+
 	} else if (0 == strncasecmp(h,"Range: bytes=",13)) {
 	    /* parsing must be done after fstat, we need the file size
 	       for the boundary checks */
 	    req->range_hdr = h+13;
+
+	} else if (0 == strncasecmp(h,"Content-Length: ",16)) {
+	    req->req_content_length = atoi(h+16);
+
+	} else if (0 == strncasecmp(h,"Depth: ",7)) {
+	    if (0 == strncasecmp(h+7,"infinity",8))
+		req->depth = -1;
+	    else
+		req->depth = atoi(h+7);
 	}
     }
     if (debug) {
@@ -480,6 +527,19 @@ parse_request(struct REQUEST *req)
     /* check basic auth */
     if (NULL != userpass && 0 != strcmp(userpass,req->auth)) {
 	mkerror(req,401,1);
+	return;
+    }
+
+    /* WebDAV methods */
+    if (0 == strcmp(req->type,"OPTIONS") ||
+	0 == strcmp(req->type,"PROPFIND")) {
+	/* advance lreq past the request body for correct pipelining */
+	req->lreq += req->req_content_length;
+	if (req->hdata >= req->lreq) {
+	    webdav_request(req);
+	} else {
+	    req->state = STATE_READ_BODY;
+	}
 	return;
     }
 

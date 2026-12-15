@@ -137,6 +137,8 @@ init_quote(void)
     do_quote['%'] = 1;
     do_quote['"'] = 1;
     do_quote['?'] = 1;
+    do_quote['['] = 1;
+    do_quote[']'] = 1;
 }
 
 char*

@@ -18,6 +18,8 @@
 #define STATE_CGI_BODY_IN  11
 #define STATE_CGI_BODY_OUT 12
 
+#define STATE_READ_BODY    13
+
 #ifdef USE_SSL
 # include <openssl/ssl.h>
 #endif
@@ -106,6 +108,11 @@ struct REQUEST {
     int         cgipipe;
     char        cgibuf[MAX_HEADER+1];
     int         cgilen,cgipos;
+
+    /* WebDAV */
+    int         req_content_length;
+    int         depth;
+    int         body_malloced;
 
 #ifdef USE_SSL
     /* SSL */
@@ -234,6 +241,10 @@ void  init_mime(char *file, char *def);
 
 void cgi_request(struct REQUEST *req);
 void cgi_read_header(struct REQUEST *req);
+
+/* --- webdav.c ------------------------------------------------- */
+
+void webdav_request(struct REQUEST *req);
 
 /* -------------------------------------------------------------- */
 

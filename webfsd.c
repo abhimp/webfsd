@@ -409,6 +409,7 @@ mainloop(void *thread_arg)
 	    switch (req->state) {
 	    case STATE_KEEPALIVE:
 	    case STATE_READ_HEADER:
+	    case STATE_READ_BODY:
 		FD_SET(req->fd,&rd);
 		if (req->fd > max)
 		    max = req->fd;
@@ -506,6 +507,14 @@ mainloop(void *thread_arg)
 		    req->ping = now;
 		}
 		break;
+	    case STATE_READ_BODY:
+		if (FD_ISSET(req->fd,&rd)) {
+		    read_request(req,0);
+		    req->ping = now;
+		    if (req->state == STATE_WRITE_HEADER)
+			write_request(req);
+		}
+		break;
 	    case STATE_WRITE_HEADER:
 	    case STATE_WRITE_BODY:
 	    case STATE_WRITE_FILE:
@@ -595,6 +604,10 @@ header_parsing:
 		    kill(req->cgipid,SIGTERM);
 		    req->cgipid = 0;
 		}
+		if (req->body_malloced) {
+		    free(req->body);
+		    req->body_malloced = 0;
+		}
 		req->body      = NULL;
 		req->written   = 0;
 		req->head_only = 0;
@@ -604,9 +617,11 @@ header_parsing:
 		    free_dir(req->dir);
 		    req->dir = NULL;
 		}
-		req->hostname[0] = 0;
-		req->path[0]     = 0;
-		req->query[0]    = 0;
+		req->hostname[0]        = 0;
+		req->path[0]            = 0;
+		req->query[0]           = 0;
+		req->req_content_length = 0;
+		req->depth              = 0;
 
 		if (req->hdata == req->lreq) {
 		    /* ok, wait for the next one ... */

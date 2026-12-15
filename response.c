@@ -153,11 +153,13 @@ static struct HTTP_STATUS {
 } http[] = {
     { 200, "200 OK",                       NULL },
     { 206, "206 Partial Content",          NULL },
+    { 207, "207 Multi-Status",             NULL },
     { 304, "304 Not Modified",             NULL },
     { 400, "400 Bad Request",              "*PLONK*\n" },
     { 401, "401 Authentication required",  "Authentication required\n" },
     { 403, "403 Forbidden",                "Access denied\n" },
     { 404, "404 Not Found",                "File or directory not found\n" },
+    { 405, "405 Method Not Allowed",        "Method not allowed\n" },
     { 408, "408 Request Timeout",          "Request Timeout\n" },
     { 412, "412 Precondition failed.",     "Precondition failed\n" },
     { 500, "500 Internal Server Error",    "Sorry folks\n" },
